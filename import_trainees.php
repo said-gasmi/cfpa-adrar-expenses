@@ -556,8 +556,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_trainee'])) {
             $stmt->execute([
                 $full_name,
                 $mode_type ?: 'تمهين',
-                $session_name ?: 'غير محدد',
-                $specialty ?: 'غير محدد',
+                $session_name !== '' ? $session_name : 'غير محدد',
+                $specialty !== '' ? $specialty : 'غير محدد',
                 $t_start,
                 $t_end,
                 $ccp_account !== '' ? $ccp_account : null,
