@@ -23,10 +23,15 @@ function ensure_trainees_columns(PDO $pdo): void {
     }
 }
 
-// Same person = same name + session + specialty, ignoring case and extra spaces.
+// Same person = same name + session + specialty, ignoring case and extra (incl. non-breaking) spaces.
+// Empty session/specialty count as 'غير محدد', the value stored for them.
 function trainee_key(string $name, string $session, string $specialty): string {
-    $norm = static fn(string $v): string => mb_strtolower(preg_replace('/\s+/u', ' ', trim($v)));
-    return $norm($name) . '|' . $norm($session) . '|' . $norm($specialty);
+    $norm = static function (string $v): string {
+        $v = trim(preg_replace('/[\s\x{00A0}\x{200E}\x{200F}]+/u', ' ', $v));
+        return mb_strtolower($v);
+    };
+    $orUnset = static fn(string $v): string => $v !== '' ? $v : 'غير محدد';
+    return $norm($name) . '|' . $orUnset($norm($session)) . '|' . $orUnset($norm($specialty));
 }
 
 function trainee_keys(PDO $pdo, int $excludeId = 0): array {
