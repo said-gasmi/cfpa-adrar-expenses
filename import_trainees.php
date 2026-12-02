@@ -27,7 +27,8 @@ function ensure_trainees_columns(PDO $pdo): void {
 // Empty session/specialty count as 'غير محدد', the value stored for them.
 function trainee_key(string $name, string $session, string $specialty): string {
     $norm = static function (string $v): string {
-        $v = trim(preg_replace('/[\s\x{00A0}\x{200E}\x{200F}]+/u', ' ', $v));
+        $v = preg_replace('/[\x{200E}\x{200F}]/u', '', $v);
+        $v = trim(preg_replace('/[\s\x{00A0}]+/u', ' ', $v));
         return mb_strtolower($v);
     };
     $orUnset = static fn(string $v): string => $v !== '' ? $v : 'غير محدد';
