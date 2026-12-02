@@ -53,7 +53,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
 
         // Same message and timing for unknown, locked and wrong-password cases to avoid username enumeration.
         $isLocked = $user && $user['locked_until'] !== null && strtotime($user['locked_until']) > time();
-        $passwordOk = password_verify($password, $user['password_hash'] ?? LOGIN_DUMMY_HASH);
+        // Unknown users are checked against a real stored hash so the hashing cost matches real accounts.
+        $hashToCheck = $user['password_hash']
+            ?? ($pdo->query("SELECT password_hash FROM users ORDER BY id LIMIT 1")->fetchColumn() ?: LOGIN_DUMMY_HASH);
+        $passwordOk = password_verify($password, $hashToCheck);
 
         if ($user && !$isLocked && $passwordOk) {
             if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
