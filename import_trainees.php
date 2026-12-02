@@ -44,6 +44,18 @@ function trainee_keys(PDO $pdo, int $excludeId = 0): array {
     return $keys;
 }
 
+// Blocks an edit only when it changes the trainee's identity into one another trainee already has,
+// so correcting other fields of an already-duplicated record stays possible.
+function trainee_identity_taken(PDO $pdo, int $id, string $newKey): bool {
+    $stmt = $pdo->prepare("SELECT full_name, session_name, specialty FROM trainees WHERE id = ?");
+    $stmt->execute([$id]);
+    $cur = $stmt->fetch(PDO::FETCH_ASSOC);
+    if ($cur && trainee_key((string)$cur['full_name'], (string)$cur['session_name'], (string)$cur['specialty']) === $newKey) {
+        return false;
+    }
+    return isset(trainee_keys($pdo, $id)[$newKey]);
+}
+
 $msg = "";
 $error = "";
 
@@ -529,7 +541,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_trainee'])) {
 
     if ($editId <= 0 || $full_name === '' || !$t_start || !$t_end) {
         $error = "يرجى التحقق من صحة الحقول المطلوبة قبل الحفظ.";
-    } elseif (isset(trainee_keys($pdo, $editId)[trainee_key($full_name, $session_name ?: 'غير محدد', $specialty ?: 'غير محدد')])) {
+    } elseif (trainee_identity_taken($pdo, $editId, trainee_key($full_name, $session_name, $specialty))) {
         $error = "يوجد مستفيد آخر بنفس الاسم والدورة والتخصص. لم يتم حفظ التعديل.";
     } else {
         try {
