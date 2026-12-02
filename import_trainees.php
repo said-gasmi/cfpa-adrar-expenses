@@ -23,6 +23,22 @@ function ensure_trainees_columns(PDO $pdo): void {
     }
 }
 
+// Same person = same name + session + specialty, ignoring case and extra spaces.
+function trainee_key(string $name, string $session, string $specialty): string {
+    $norm = static fn(string $v): string => mb_strtolower(preg_replace('/\s+/u', ' ', trim($v)));
+    return $norm($name) . '|' . $norm($session) . '|' . $norm($specialty);
+}
+
+function trainee_keys(PDO $pdo, int $excludeId = 0): array {
+    $stmt = $pdo->prepare("SELECT full_name, session_name, specialty FROM trainees WHERE id <> ?");
+    $stmt->execute([$excludeId]);
+    $keys = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $keys[trainee_key((string)$r['full_name'], (string)$r['session_name'], (string)$r['specialty'])] = true;
+    }
+    return $keys;
+}
+
 $msg = "";
 $error = "";
 
@@ -508,6 +524,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_trainee'])) {
 
     if ($editId <= 0 || $full_name === '' || !$t_start || !$t_end) {
         $error = "يرجى التحقق من صحة الحقول المطلوبة قبل الحفظ.";
+    } elseif (isset(trainee_keys($pdo, $editId)[trainee_key($full_name, $session_name ?: 'غير محدد', $specialty ?: 'غير محدد')])) {
+        $error = "يوجد مستفيد آخر بنفس الاسم والدورة والتخصص. لم يتم حفظ التعديل.";
     } else {
         try {
             $stmt = $pdo->prepare("
@@ -633,6 +651,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_excel'])) {
                 ");
 
                 $importedCount = 0;
+                $knownKeys = trainee_keys($pdo);
+                $skippedNames = [];
                 foreach ($rowsData as $cells) {
                     if (empty($cells)) {
                         continue;
@@ -686,11 +706,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_excel'])) {
                         continue;
                     }
 
+                    $session_name = $session_name !== '' ? $session_name : 'غير محدد';
+                    $specialty    = $specialty !== '' ? $specialty : 'غير محدد';
+                    $key = trainee_key($full_name, $session_name, $specialty);
+                    if (isset($knownKeys[$key])) {
+                        $skippedNames[] = $full_name;
+                        continue;
+                    }
+                    $knownKeys[$key] = true;
+
                     $stmt->execute([
                         $full_name,
                         $mode_type !== '' ? $mode_type : 'تمهين',
-                        $session_name !== '' ? $session_name : 'غير محدد',
-                        $specialty !== '' ? $specialty : 'غير محدد',
+                        $session_name,
+                        $specialty,
                         $t_start,
                         $t_end,
                         $ccp_account,
@@ -706,6 +735,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_excel'])) {
 
                 $pdo->commit();
                 $msg = "تم استيراد {$importedCount} مستفيداً بنجاح إلى قاعدة البيانات.";
+                if ($skippedNames) {
+                    $shown = implode('، ', array_slice($skippedNames, 0, 10)) . (count($skippedNames) > 10 ? '، ...' : '');
+                    $msg .= " عدد الأسطر المكررة التي تم تجاهلها (نفس الاسم والدورة والتخصص): " . count($skippedNames) . " — {$shown}";
+                }
             } catch (Exception $e) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
