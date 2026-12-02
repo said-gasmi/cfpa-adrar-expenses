@@ -1,9 +1,6 @@
 <?php
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
-
 require_once 'config.php';
+require_once 'security.php';
 require_once 'tafqeet.php';
 
 $msg = "";
@@ -87,19 +84,19 @@ function load_list_mandate_summary(PDO $pdo, int $savedListId): ?array {
 try {
     ensure_mandates_table($pdo);
 } catch (Throwable $e) {
-    $error = "تعذر تهيئة أو تحديث جدول حوالات الدفع: " . $e->getMessage();
+    $error = "تعذر تهيئة أو تحديث جدول حوالات الدفع." . error_detail($e);
 }
 
 $savedLists = $pdo->query("SELECT * FROM saved_lists ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
 
-if (isset($_GET['delete_mandate'])) {
-    $delId = (int)$_GET['delete_mandate'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_mandate'])) {
+    $delId = (int)$_POST['delete_mandate'];
     try {
         $pdo->prepare("DELETE FROM payment_mandates WHERE id = ?")->execute([$delId]);
         header("Location: mandates.php?deleted=1");
         exit;
     } catch (Exception $e) {
-        $error = "تعذر حذف حوالة الدفع: " . $e->getMessage();
+        $error = "تعذر حذف حوالة الدفع." . error_detail($e);
     }
 }
 
@@ -144,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['create_mandate'])) {
             header("Location: mandates.php?created=1&list_id=" . $saved_list_id);
             exit;
         } catch (Exception $e) {
-            $error = "حدث خطأ أثناء إصدار حوالة الدفع: " . $e->getMessage();
+            $error = "حدث خطأ أثناء إصدار حوالة الدفع." . error_detail($e);
         }
     }
 }
@@ -266,6 +263,7 @@ if (isset($_GET['print_mandate'])) {
         <div class="card">
             <h2>إصدار حوالة دفع جديدة</h2>
             <form method="POST">
+                <?= csrf_field() ?>
                 <div class="grid-3">
                     <div>
                         <label>القائمة المحفوظة *</label>
@@ -337,7 +335,11 @@ if (isset($_GET['print_mandate'])) {
                             <td><?= htmlspecialchars(tafqeet_dzd($m['total_amount'])) ?></td>
                             <td style="white-space:nowrap;">
                                 <a href="mandates.php?print_mandate=<?= (int)$m['id'] ?>" target="_blank" class="btn btn-blue btn-sm">طباعة</a>
-                                <a href="mandates.php?delete_mandate=<?= (int)$m['id'] ?>" class="btn btn-danger" onclick="return confirm('حذف حوالة الدفع هذه؟')">حذف</a>
+                                <form method="POST" action="mandates.php" style="display:inline;" onsubmit="return confirm('حذف حوالة الدفع هذه؟')">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="delete_mandate" value="<?= (int)$m['id'] ?>">
+                                    <button type="submit" class="btn btn-danger">حذف</button>
+                                </form>
                             </td>
                         </tr>
                         <?php endforeach; ?>

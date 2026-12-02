@@ -1,9 +1,6 @@
 <?php
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
-
 require_once 'config.php';
+require_once 'security.php';
 require_once 'tafqeet.php';
 
 function ensure_trainees_columns(PDO $pdo): void {
@@ -32,7 +29,7 @@ $error = "";
 try {
     ensure_trainees_columns($pdo);
 } catch (Throwable $e) {
-    $error = "تعذر التحقق من بنية جدول trainees تلقائياً: " . $e->getMessage();
+    $error = "تعذر التحقق من بنية جدول trainees تلقائياً." . error_detail($e);
 }
 
 function normalizeDate($val): ?string {
@@ -471,15 +468,15 @@ if (isset($_GET['export_trainees'])) {
 }
 
 // حذف مستفيد من جدول trainees
-if (isset($_GET['delete_trainee'])) {
-    $delId = (int)$_GET['delete_trainee'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_trainee'])) {
+    $delId = (int)$_POST['delete_trainee'];
     try {
         $stmt = $pdo->prepare("DELETE FROM trainees WHERE id = ?");
         $stmt->execute([$delId]);
         header("Location: import_trainees.php?deleted=1");
         exit;
     } catch (Exception $e) {
-        $error = "تعذر حذف المستفيد (قد يكون مرتبطاً بقائمة محفوظة): " . $e->getMessage();
+        $error = "تعذر حذف المستفيد (قد يكون مرتبطاً بقائمة محفوظة)." . error_detail($e);
     }
 }
 
@@ -539,7 +536,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_trainee'])) {
             header("Location: import_trainees.php?updated=1");
             exit;
         } catch (Exception $e) {
-            $error = "حدث خطأ أثناء التعديل: " . $e->getMessage();
+            $error = "حدث خطأ أثناء التعديل." . error_detail($e);
         }
     }
 }
@@ -552,10 +549,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_excel'])) {
         $tmpPath = $_FILES['excel_file']['tmp_name'];
         $origName = $_FILES['excel_file']['name'] ?? '';
         $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
-        $content = file_get_contents($tmpPath);
+        $content = '';
         $rowsData = [];
 
         try {
+            if (!in_array($ext, ['xlsx', 'xls', 'xml'], true)) {
+                throw new RuntimeException("صيغة الملف غير مسموحة. الصيغ المقبولة: .xlsx / .xls / .xml");
+            }
+            if ((int)$_FILES['excel_file']['size'] > 10 * 1024 * 1024 || !is_uploaded_file($tmpPath)) {
+                throw new RuntimeException("حجم الملف يتجاوز 10 ميغابايت أو أن الملف غير صالح.");
+            }
+            $content = file_get_contents($tmpPath);
+
             ensure_trainees_columns($pdo);
 
             if ($ext === 'xlsx' || strncmp((string)$content, "PK\x03\x04", 4) === 0) {
@@ -605,8 +610,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_excel'])) {
                     }
                 }
             }
+        } catch (PDOException $e) {
+            $error = "تعذر قراءة الملف أو تحديث الجدول." . error_detail($e);
+            $rowsData = [];
+        } catch (RuntimeException $e) {
+            $error = $e->getMessage();
+            $rowsData = [];
         } catch (Throwable $e) {
-            $error = "تعذر قراءة الملف أو تحديث الجدول: " . $e->getMessage();
+            $error = "تعذر قراءة الملف أو تحديث الجدول." . error_detail($e);
             $rowsData = [];
         }
 
@@ -699,7 +710,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_excel'])) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
-                $error = "حدث خطأ أثناء الحفظ: " . $e->getMessage();
+                $error = "حدث خطأ أثناء الحفظ." . error_detail($e);
             }
         }
     }
@@ -745,6 +756,7 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
         <div class="card" style="border:2px solid #2563eb;">
             <h2>تعديل بيانات المستفيد: <?= htmlspecialchars((string)($editRow['full_name'] ?? '')) ?></h2>
             <form method="POST">
+                <?= csrf_field() ?>
                 <input type="hidden" name="trainee_id" value="<?= (int)$editRow['id'] ?>">
                 <div class="grid-3">
                     <div>
@@ -829,6 +841,7 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
         <div class="card">
             <h2>اختيار ملف Excel (.xlsx / .xml / .xls)</h2>
             <form method="POST" enctype="multipart/form-data">
+                <?= csrf_field() ?>
                 <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center;">
                     <input type="file" name="excel_file" accept=".xlsx,.xml,.xls" required style="max-width:420px;">
                     <button type="submit" name="import_excel" class="btn" style="margin-top:0;">استيراد ملف Excel</button>
@@ -908,7 +921,11 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
                             <td><?= htmlspecialchars((string)($tr['grant_end'] ?? '')) ?></td>
                             <td style="white-space:nowrap;">
                                 <a href="import_trainees.php?edit_id=<?= (int)$tr['id'] ?>" class="btn btn-blue btn-sm">تعديل</a>
-                                <a href="import_trainees.php?delete_trainee=<?= (int)$tr['id'] ?>" class="btn btn-danger" onclick="return confirm('هل أنت متأكد من حذف هذا المستفيد؟')">حذف</a>
+                                <form method="POST" action="import_trainees.php" style="display:inline;" onsubmit="return confirm('هل أنت متأكد من حذف هذا المستفيد؟')">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="delete_trainee" value="<?= (int)$tr['id'] ?>">
+                                    <button type="submit" class="btn btn-danger">حذف</button>
+                                </form>
                             </td>
                         </tr>
                         <?php endforeach; ?>

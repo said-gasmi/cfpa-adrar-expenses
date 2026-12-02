@@ -1,9 +1,6 @@
 <?php
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
-
 require_once 'config.php';
+require_once 'security.php';
 require_once 'tafqeet.php';
 
 $msg = "";
@@ -50,7 +47,7 @@ function ensure_vouchers_table(PDO $pdo): void {
 try {
     ensure_vouchers_table($pdo);
 } catch (Throwable $e) {
-    $error = "تعذر تهيئة أو تحديث جدول الحوالات: " . $e->getMessage();
+    $error = "تعذر تهيئة أو تحديث جدول الحوالات." . error_detail($e);
 }
 
 // جلب القوائم المحفوظة مع ملخص المستفيدين والأشهر والفترات
@@ -68,14 +65,14 @@ $listsStmt = $pdo->query("
 $availableLists = $listsStmt ? $listsStmt->fetchAll(PDO::FETCH_ASSOC) : [];
 
 // حذف حوالة
-if (isset($_GET['delete_voucher'])) {
-    $delId = (int)$_GET['delete_voucher'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_voucher'])) {
+    $delId = (int)$_POST['delete_voucher'];
     try {
         $pdo->prepare("DELETE FROM vouchers WHERE id = ?")->execute([$delId]);
         header("Location: vouchers.php?deleted=1");
         exit;
     } catch (Exception $e) {
-        $error = "تعذر حذف الحوالة: " . $e->getMessage();
+        $error = "تعذر حذف الحوالة." . error_detail($e);
     }
 }
 
@@ -136,7 +133,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_voucher'])) {
             header("Location: vouchers.php?created=1&list_id=" . $saved_list_id);
             exit;
         } catch (Exception $e) {
-            $error = "حدث خطأ أثناء حفظ الحوالة: " . $e->getMessage();
+            $error = "حدث خطأ أثناء حفظ الحوالة." . error_detail($e);
         }
     }
 }
@@ -280,6 +277,7 @@ if (isset($_GET['print_voucher'])) {
         <div class="card">
             <h2>إعداد وحفظ حوالة جديدة من قائمة محفوظة</h2>
             <form method="POST">
+                <?= csrf_field() ?>
                 <div class="grid-3">
                     <div>
                         <label>القائمة المحفوظة المعتمدة *</label>
@@ -402,7 +400,11 @@ if (isset($_GET['print_voucher'])) {
                             <td><?= htmlspecialchars(tafqeet_dzd($v['amount'])) ?></td>
                             <td style="white-space:nowrap;">
                                 <a href="vouchers.php?print_voucher=<?= (int)$v['id'] ?>" target="_blank" class="btn btn-blue btn-sm">طباعة</a>
-                                <a href="vouchers.php?delete_voucher=<?= (int)$v['id'] ?>" class="btn btn-danger" onclick="return confirm('حذف هذه الحوالة؟')">حذف</a>
+                                <form method="POST" action="vouchers.php" style="display:inline;" onsubmit="return confirm('حذف هذه الحوالة؟')">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="delete_voucher" value="<?= (int)$v['id'] ?>">
+                                    <button type="submit" class="btn btn-danger">حذف</button>
+                                </form>
                             </td>
                         </tr>
                         <?php endforeach; ?>

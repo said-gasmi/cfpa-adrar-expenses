@@ -1,9 +1,6 @@
 <?php
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
-
 require_once 'config.php';
+require_once 'security.php';
 require_once 'tafqeet.php';
 
 $msg = "";
@@ -249,15 +246,15 @@ if (!function_exists('export_rows_to_xlsx')) {
 }
 
 // حذف قائمة محفوظة
-if (isset($_GET['delete_list'])) {
-    $delId = (int)$_GET['delete_list'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_list'])) {
+    $delId = (int)$_POST['delete_list'];
     try {
         $pdo->prepare("DELETE FROM saved_list_details WHERE saved_list_id = ?")->execute([$delId]);
         $pdo->prepare("DELETE FROM saved_lists WHERE id = ?")->execute([$delId]);
         header("Location: save_list.php?deleted=1");
         exit;
     } catch (Exception $e) {
-        $error = "تعذر حذف القائمة: " . $e->getMessage();
+        $error = "تعذر حذف القائمة." . error_detail($e);
     }
 }
 
@@ -658,7 +655,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_new_list'])) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        $error = "حدث خطأ أثناء حفظ القائمة: " . $e->getMessage();
+        $error = "حدث خطأ أثناء حفظ القائمة." . error_detail($e);
     }
 }
 
@@ -695,6 +692,7 @@ $savedLists = $pdo->query("SELECT * FROM saved_lists ORDER BY id DESC")->fetchAl
         <div class="card">
             <h2>إنشاء وحفظ قائمة جديدة</h2>
             <form method="POST">
+                <?= csrf_field() ?>
                 <div class="grid-3">
                     <div>
                         <label>نوع القائمة *</label>
@@ -860,7 +858,11 @@ $savedLists = $pdo->query("SELECT * FROM saved_lists ORDER BY id DESC")->fetchAl
                             <td style="white-space:nowrap;">
                                 <a href="save_list.php?print_saved_list=<?= (int)$sl['id'] ?>" target="_blank" class="btn btn-blue btn-sm">طباعة</a>
                                 <a href="save_list.php?export_xls=<?= (int)$sl['id'] ?>" class="btn btn-sm">تصدير Excel (.xlsx)</a>
-                                <a href="save_list.php?delete_list=<?= (int)$sl['id'] ?>" class="btn btn-danger" onclick="return confirm('حذف هذه القائمة؟')">حذف</a>
+                                <form method="POST" action="save_list.php" style="display:inline;" onsubmit="return confirm('حذف هذه القائمة؟')">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="delete_list" value="<?= (int)$sl['id'] ?>">
+                                    <button type="submit" class="btn btn-danger">حذف</button>
+                                </form>
                             </td>
                         </tr>
                         <?php endforeach; ?>
