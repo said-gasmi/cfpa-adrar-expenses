@@ -1,5 +1,6 @@
 <?php
 require_once 'config.php';
+require_once 'security.php';
 require_once 'tafqeet.php';
 
 $list_id = isset($_GET['id']) ? (int)$_GET['id'] : 1;
