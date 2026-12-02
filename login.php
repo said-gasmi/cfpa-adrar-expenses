@@ -51,9 +51,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
         $stmt->execute([$username]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if ($user && $user['locked_until'] !== null && strtotime($user['locked_until']) > time()) {
-            $error = "تم قفل الحساب مؤقتاً بسبب محاولات فاشلة متكررة. حاول بعد " . LOGIN_LOCK_MINUTES . " دقيقة.";
-        } elseif ($user && password_verify($password, $user['password_hash'])) {
+        // Same message and timing for unknown, locked and wrong-password cases to avoid username enumeration.
+        $isLocked = $user && $user['locked_until'] !== null && strtotime($user['locked_until']) > time();
+        $passwordOk = password_verify($password, $user['password_hash'] ?? LOGIN_DUMMY_HASH);
+
+        if ($user && !$isLocked && $passwordOk) {
             if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
                 $pdo->prepare("UPDATE users SET password_hash = ? WHERE id = ?")
                     ->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
@@ -64,14 +66,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
             header('Location: index.php');
             exit;
         } else {
-            if ($user) {
+            if ($user && !$isLocked) {
                 $attempts = (int)$user['failed_attempts'] + 1;
                 $lockUntil = $attempts >= LOGIN_MAX_ATTEMPTS ? date('Y-m-d H:i:s', time() + LOGIN_LOCK_MINUTES * 60) : null;
                 $pdo->prepare("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?")
                     ->execute([$lockUntil ? 0 : $attempts, $lockUntil, $user['id']]);
             }
             usleep(500000);
-            $error = "اسم المستخدم أو كلمة المرور غير صحيحة.";
+            $error = "اسم المستخدم أو كلمة المرور غير صحيحة، أو أن الحساب مقفل مؤقتاً بسبب محاولات فاشلة متكررة (" . LOGIN_LOCK_MINUTES . " دقيقة).";
         }
     }
 }

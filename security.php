@@ -5,6 +5,7 @@
 const SESSION_IDLE_TIMEOUT = 7200;
 const LOGIN_MAX_ATTEMPTS = 5;
 const LOGIN_LOCK_MINUTES = 15;
+const LOGIN_DUMMY_HASH = '$2y$10$/HSIwj.WRHIo9X8C9s.J3OJe7aXG2jACuPuBPGAmSOjRluRhA9qW2';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
     ini_set('session.use_strict_mode', '1');
