@@ -1188,8 +1188,6 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
                 if (employerTrigger) {
                     employerTrigger.addEventListener('change', () => syncGrantDates(form));
                 }
-
-                syncGrantDates(form);
             });
         });
     </script>
