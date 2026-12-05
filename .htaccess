@@ -1,0 +1,8 @@
+# Apache (XAMPP/WAMP) protection for files that must not be served directly.
+Options -Indexes
+
+<FilesMatch "^(config\.php|config\.local\.php.*|security\.php|navbar\.php|tafqeet\.php|composer\.(json|lock)|.*\.(sql|md|log))$">
+    Require all denied
+</FilesMatch>
+
+RedirectMatch 404 /(\.git|sql|vendor|tools)(/|$)

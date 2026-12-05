@@ -27,5 +27,14 @@ $currentPage = basename($_SERVER['PHP_SELF'] ?? 'index.php');
            style="color:#ffffff; text-decoration:none; padding:6px 12px; border-radius:6px; font-size:13px; background:<?= $currentPage === 'mandates.php' ? '#0284c7' : '#1e293b' ?>;">
             حوالات الدفع (mandates)
         </a>
+        <?php if (function_exists('current_user') && current_user()): ?>
+            <form method="POST" action="logout.php" style="display:inline; margin:0;">
+                <?= csrf_field() ?>
+                <button type="submit" title="تسجيل الخروج"
+                        style="color:#ffffff; border:0; cursor:pointer; font-family:inherit; padding:6px 12px; border-radius:6px; font-size:13px; background:#b91c1c;">
+                    خروج (<?= e(current_user()['username']) ?>)
+                </button>
+            </form>
+        <?php endif; ?>
     </div>
 </nav>

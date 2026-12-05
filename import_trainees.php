@@ -1,9 +1,6 @@
 <?php
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
-
 require_once 'config.php';
+require_once 'security.php';
 require_once 'tafqeet.php';
 
 function ensure_trainees_columns(PDO $pdo): void {
@@ -32,7 +29,7 @@ $error = "";
 try {
     ensure_trainees_columns($pdo);
 } catch (Throwable $e) {
-    $error = "تعذر التحقق من بنية جدول trainees تلقائياً: " . $e->getMessage();
+    $error = "تعذر التحقق من بنية جدول trainees تلقائياً." . error_detail($e);
 }
 
 function normalizeDate($val): ?string {
@@ -471,15 +468,15 @@ if (isset($_GET['export_trainees'])) {
 }
 
 // حذف مستفيد من جدول trainees
-if (isset($_GET['delete_trainee'])) {
-    $delId = (int)$_GET['delete_trainee'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_trainee'])) {
+    $delId = (int)$_POST['delete_trainee'];
     try {
         $stmt = $pdo->prepare("DELETE FROM trainees WHERE id = ?");
         $stmt->execute([$delId]);
         header("Location: import_trainees.php?deleted=1");
         exit;
     } catch (Exception $e) {
-        $error = "تعذر حذف المستفيد (قد يكون مرتبطاً بقائمة محفوظة): " . $e->getMessage();
+        $error = "تعذر حذف المستفيد (قد يكون مرتبطاً بقائمة محفوظة)." . error_detail($e);
     }
 }
 
@@ -489,6 +486,57 @@ if (isset($_GET['deleted'])) {
 
 if (isset($_GET['updated'])) {
     $msg = "تم تحديث بيانات المستفيد بنجاح.";
+}
+
+// إضافة مستفيد جديد
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_trainee'])) {
+    $full_name            = trim($_POST['full_name'] ?? '');
+    $mode_type            = trim($_POST['mode_type'] ?? 'تمهين');
+    $session_name         = trim($_POST['session_name'] ?? 'غير محدد');
+    $specialty            = trim($_POST['specialty'] ?? 'غير محدد');
+    $t_start              = normalizeDate($_POST['training_start'] ?? '');
+    $t_end                = normalizeDate($_POST['training_end'] ?? '');
+    $ccp_account          = trim($_POST['ccp_account'] ?? '');
+    $full_name_fr         = trim($_POST['full_name_fr'] ?? '');
+    $g_start              = normalizeDate($_POST['grant_start'] ?? '') ?: $t_start;
+    $g_end                = normalizeDate($_POST['grant_end'] ?? '') ?: $t_end;
+    $semester_no          = (int)($_POST['semester_no'] ?? 1);
+    if ($semester_no < 1 || $semester_no > 5) $semester_no = 1;
+    $institution_employer = !empty($_POST['institution_employer']) ? 1 : 0;
+    $host_org_type        = ($_POST['host_org_type'] ?? 'external') === 'institution' ? 'institution' : 'external';
+
+    if ($full_name === '' || !$t_start || !$t_end) {
+        $error = "يرجى إدخال الاسم وتاريخي بداية ونهاية التكوين.";
+    } elseif ($t_end < $t_start || $g_end < $g_start) {
+        $error = "تاريخ النهاية يجب أن يكون بعد تاريخ البداية.";
+    } else {
+        try {
+            $stmt = $pdo->prepare("
+                INSERT INTO trainees
+                (full_name, mode_type, session_name, specialty, training_start, training_end, ccp_account, full_name_fr, grant_start, grant_end, semester_no, institution_employer, host_org_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ");
+            $stmt->execute([
+                $full_name,
+                $mode_type ?: 'تمهين',
+                $session_name ?: 'غير محدد',
+                $specialty ?: 'غير محدد',
+                $t_start,
+                $t_end,
+                $ccp_account !== '' ? $ccp_account : null,
+                $full_name_fr !== '' ? $full_name_fr : null,
+                $g_start,
+                $g_end,
+                $semester_no,
+                $institution_employer,
+                $host_org_type
+            ]);
+            header("Location: import_trainees.php?updated=1");
+            exit;
+        } catch (Exception $e) {
+            $error = "حدث خطأ أثناء إضافة المستفيد." . error_detail($e);
+        }
+    }
 }
 
 // تحديث بيانات مستفيد موجود
@@ -502,8 +550,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_trainee'])) {
     $t_end                = normalizeDate($_POST['training_end'] ?? '');
     $ccp_account          = trim($_POST['ccp_account'] ?? '');
     $full_name_fr         = trim($_POST['full_name_fr'] ?? '');
-    $g_start              = normalizeDate($_POST['grant_start'] ?? '');
-    $g_end                = normalizeDate($_POST['grant_end'] ?? '');
+    $g_start              = normalizeDate($_POST['grant_start'] ?? '') ?: $t_start;
+    $g_end                = normalizeDate($_POST['grant_end'] ?? '') ?: $t_end;
     $semester_no          = (int)($_POST['semester_no'] ?? 1);
     if ($semester_no < 1 || $semester_no > 5) $semester_no = 1;
     $institution_employer = !empty($_POST['institution_employer']) ? 1 : 0;
@@ -511,6 +559,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_trainee'])) {
 
     if ($editId <= 0 || $full_name === '' || !$t_start || !$t_end) {
         $error = "يرجى التحقق من صحة الحقول المطلوبة قبل الحفظ.";
+    } elseif ($t_end < $t_start || $g_end < $g_start) {
+        $error = "تاريخ النهاية يجب أن يكون بعد تاريخ البداية.";
     } else {
         try {
             $stmt = $pdo->prepare("
@@ -539,7 +589,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_trainee'])) {
             header("Location: import_trainees.php?updated=1");
             exit;
         } catch (Exception $e) {
-            $error = "حدث خطأ أثناء التعديل: " . $e->getMessage();
+            $error = "حدث خطأ أثناء التعديل." . error_detail($e);
         }
     }
 }
@@ -552,10 +602,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_excel'])) {
         $tmpPath = $_FILES['excel_file']['tmp_name'];
         $origName = $_FILES['excel_file']['name'] ?? '';
         $ext = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
-        $content = file_get_contents($tmpPath);
+        $content = '';
         $rowsData = [];
 
         try {
+            if (!in_array($ext, ['xlsx', 'xls', 'xml'], true)) {
+                throw new RuntimeException("صيغة الملف غير مسموحة. الصيغ المقبولة: .xlsx / .xls / .xml");
+            }
+            if ((int)$_FILES['excel_file']['size'] > 10 * 1024 * 1024 || !is_uploaded_file($tmpPath)) {
+                throw new RuntimeException("حجم الملف يتجاوز 10 ميغابايت أو أن الملف غير صالح.");
+            }
+            $content = file_get_contents($tmpPath);
+
             ensure_trainees_columns($pdo);
 
             if ($ext === 'xlsx' || strncmp((string)$content, "PK\x03\x04", 4) === 0) {
@@ -605,8 +663,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_excel'])) {
                     }
                 }
             }
+        } catch (PDOException $e) {
+            $error = "تعذر قراءة الملف أو تحديث الجدول." . error_detail($e);
+            $rowsData = [];
+        } catch (RuntimeException $e) {
+            $error = $e->getMessage();
+            $rowsData = [];
         } catch (Throwable $e) {
-            $error = "تعذر قراءة الملف أو تحديث الجدول: " . $e->getMessage();
+            $error = "تعذر قراءة الملف أو تحديث الجدول." . error_detail($e);
             $rowsData = [];
         }
 
@@ -622,6 +686,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_excel'])) {
                 ");
 
                 $importedCount = 0;
+                $skippedCount = 0;
+                $seenKeys = [];
+                $normalizeDuplicateKey = static function (string $value): string {
+                    $value = trim(preg_replace('/\s+/u', ' ', $value) ?? $value);
+                    return function_exists('mb_strtolower')
+                        ? mb_strtolower($value, 'UTF-8')
+                        : strtolower($value);
+                };
+
+                $existingRows = $pdo->query(
+                    "SELECT full_name, mode_type, specialty FROM trainees"
+                )->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($existingRows as $existingRow) {
+                    $key = implode('|', [
+                        $normalizeDuplicateKey((string)($existingRow['full_name'] ?? '')),
+                        $normalizeDuplicateKey((string)($existingRow['mode_type'] ?? '')),
+                        $normalizeDuplicateKey((string)($existingRow['specialty'] ?? '')),
+                    ]);
+                    $seenKeys[$key] = true;
+                }
+
                 foreach ($rowsData as $cells) {
                     if (empty($cells)) {
                         continue;
@@ -675,6 +760,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_excel'])) {
                         continue;
                     }
 
+                    $duplicateKey = implode('|', [
+                        $normalizeDuplicateKey($full_name),
+                        $normalizeDuplicateKey($mode_type !== '' ? $mode_type : 'تمهين'),
+                        $normalizeDuplicateKey($specialty !== '' ? $specialty : 'غير محدد'),
+                    ]);
+                    if (isset($seenKeys[$duplicateKey])) {
+                        $skippedCount++;
+                        continue;
+                    }
+
                     $stmt->execute([
                         $full_name,
                         $mode_type !== '' ? $mode_type : 'تمهين',
@@ -690,16 +785,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['import_excel'])) {
                         $institution_employer,
                         $host_org_type
                     ]);
+                    $seenKeys[$duplicateKey] = true;
                     $importedCount++;
                 }
 
                 $pdo->commit();
                 $msg = "تم استيراد {$importedCount} مستفيداً بنجاح إلى قاعدة البيانات.";
+                if ($skippedCount > 0) {
+                    $msg .= " وتم تجاهل {$skippedCount} سطر مكرر حسب تطابق الاسم والنمط والتخصص.";
+                }
             } catch (Exception $e) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
-                $error = "حدث خطأ أثناء الحفظ: " . $e->getMessage();
+                $error = "حدث خطأ أثناء الحفظ." . error_detail($e);
             }
         }
     }
@@ -732,6 +831,7 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
                 <p>رفع ملف إكسل (.xlsx) أو تصديره، وتعديل أو حذف المستفيدين المسجلين مباشرة</p>
             </div>
             <div>
+                <a href="#add-trainee-dialog" class="btn btn-amber btn-sm" onclick="openAddTraineeDialog(); return false;">إضافة مستفيد جديد</a>
                 <a href="import_trainees.php?download_sample=1" class="btn btn-blue btn-sm">تحميل نموذج Excel (.xlsx)</a>
                 <a href="import_trainees.php?export_trainees=1" class="btn btn-sm">تصدير المستفيدين (.xlsx)</a>
                 <a href="save_list.php" class="btn btn-amber btn-sm">حفظ وتصدير القوائم</a>
@@ -741,10 +841,95 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
         <?php if ($msg): ?><div class="alert alert-success"><?= htmlspecialchars($msg) ?></div><?php endif; ?>
         <?php if ($error): ?><div class="alert alert-danger"><?= htmlspecialchars($error) ?></div><?php endif; ?>
 
+        <dialog id="add-trainee-dialog" style="width:min(920px, calc(100% - 32px)); border:0; border-radius:10px; padding:0; direction:rtl;">
+            <div class="card" style="margin:0; max-height:90vh; overflow:auto;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+                    <h2 style="margin:0;">إضافة مستفيد جديد</h2>
+                    <button type="button" class="btn btn-danger" style="margin-top:0;" onclick="closeAddTraineeDialog()">إغلاق</button>
+                </div>
+                <form method="POST" style="margin-top:14px;">
+                    <?= csrf_field() ?>
+                    <div class="grid-3">
+                        <div>
+                            <label>الاسم الكامل *</label>
+                            <input type="text" name="full_name" required>
+                        </div>
+                        <div>
+                            <label>النمط *</label>
+                            <select name="mode_type" class="mode-grant-trigger" required>
+                                <option value="تمهين">تمهين</option>
+                                <option value="إقامي">إقامي</option>
+                                <option value="خارجي">خارجي</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>الدورة *</label>
+                            <input type="text" name="session_name" value="غير محدد" required>
+                        </div>
+                        <div>
+                            <label>التخصص *</label>
+                            <input type="text" name="specialty" value="غير محدد" required>
+                        </div>
+                        <div>
+                            <label>السداسي التكويني (1 - 5)</label>
+                            <select name="semester_no">
+                                <?php for ($s = 1; $s <= 5; $s++): ?>
+                                    <option value="<?= $s ?>">السداسي <?= $s ?></option>
+                                <?php endfor; ?>
+                            </select>
+                        </div>
+                        <div>
+                            <label>صفة المستخدم</label>
+                            <select name="institution_employer" class="employer-grant-trigger">
+                                <option value="0">مستخدم خارجي</option>
+                                <option value="1">المؤسسة هي المستخدم</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>مكان مزاولة التمهين</label>
+                            <select name="host_org_type">
+                                <option value="external">مؤسسة أخرى</option>
+                                <option value="institution">داخل المؤسسة</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>تاريخ بداية التكوين *</label>
+                            <input type="date" name="training_start" class="training-start" required>
+                        </div>
+                        <div>
+                            <label>تاريخ نهاية التكوين *</label>
+                            <input type="date" name="training_end" class="training-end" required>
+                        </div>
+                        <div>
+                            <label>رقم الحساب</label>
+                            <input type="text" name="ccp_account">
+                        </div>
+                        <div>
+                            <label>الاسم بالفرنسية</label>
+                            <input type="text" name="full_name_fr">
+                        </div>
+                        <div>
+                            <label>تاريخ بداية المنحة</label>
+                            <input type="date" name="grant_start" class="grant-start" readonly>
+                        </div>
+                        <div>
+                            <label>تاريخ نهاية المنحة</label>
+                            <input type="date" name="grant_end" class="grant-end" readonly>
+                        </div>
+                    </div>
+                    <div style="display:flex; gap:10px; margin-top:14px;">
+                        <button type="submit" name="add_trainee" class="btn btn-blue" style="margin-top:0;">حفظ المستفيد</button>
+                        <button type="button" class="btn btn-amber btn-sm" style="margin-top:0;" onclick="closeAddTraineeDialog()">إلغاء</button>
+                    </div>
+                </form>
+            </div>
+        </dialog>
+
         <?php if ($editRow): ?>
         <div class="card" style="border:2px solid #2563eb;">
             <h2>تعديل بيانات المستفيد: <?= htmlspecialchars((string)($editRow['full_name'] ?? '')) ?></h2>
             <form method="POST">
+                <?= csrf_field() ?>
                 <input type="hidden" name="trainee_id" value="<?= (int)$editRow['id'] ?>">
                 <div class="grid-3">
                     <div>
@@ -753,7 +938,7 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
                     </div>
                     <div>
                         <label>النمط *</label>
-                        <select name="mode_type" required>
+                        <select name="mode_type" class="mode-grant-trigger" required>
                             <?php $curMode = (string)($editRow['mode_type'] ?? ($editRow['category'] ?? 'تمهين')); ?>
                             <option value="تمهين" <?= $curMode === 'تمهين' ? 'selected' : '' ?>>تمهين</option>
                             <option value="إقامي" <?= ($curMode === 'إقامي' || $curMode === 'اقامي') ? 'selected' : '' ?>>إقامي</option>
@@ -779,7 +964,7 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
                     </div>
                     <div>
                         <label>صفة المستخدم</label>
-                        <select name="institution_employer">
+                        <select name="institution_employer" class="employer-grant-trigger">
                             <?php $curEmp = !empty($editRow['institution_employer']) ? 1 : 0; ?>
                             <option value="0" <?= $curEmp === 0 ? 'selected' : '' ?>>مستخدم خارجي</option>
                             <option value="1" <?= $curEmp === 1 ? 'selected' : '' ?>>المؤسسة هي المستخدم</option>
@@ -795,11 +980,11 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
                     </div>
                     <div>
                         <label>تاريخ بداية التكوين *</label>
-                        <input type="date" name="training_start" value="<?= htmlspecialchars((string)($editRow['training_start'] ?? '')) ?>" required>
+                        <input type="date" name="training_start" class="training-start" value="<?= htmlspecialchars((string)($editRow['training_start'] ?? '')) ?>" required>
                     </div>
                     <div>
                         <label>تاريخ نهاية التكوين *</label>
-                        <input type="date" name="training_end" value="<?= htmlspecialchars((string)($editRow['training_end'] ?? '')) ?>" required>
+                        <input type="date" name="training_end" class="training-end" value="<?= htmlspecialchars((string)($editRow['training_end'] ?? '')) ?>" required>
                     </div>
                     <div>
                         <label>رقم الحساب</label>
@@ -811,11 +996,11 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
                     </div>
                     <div>
                         <label>تاريخ بداية المنحة</label>
-                        <input type="date" name="grant_start" value="<?= htmlspecialchars((string)($editRow['grant_start'] ?? '')) ?>">
+                        <input type="date" name="grant_start" class="grant-start" value="<?= htmlspecialchars((string)($editRow['grant_start'] ?: $editRow['training_start'] ?? '')) ?>" readonly>
                     </div>
                     <div>
                         <label>تاريخ نهاية المنحة</label>
-                        <input type="date" name="grant_end" value="<?= htmlspecialchars((string)($editRow['grant_end'] ?? '')) ?>">
+                        <input type="date" name="grant_end" class="grant-end" value="<?= htmlspecialchars((string)($editRow['grant_end'] ?: $editRow['training_end'] ?? '')) ?>" readonly>
                     </div>
                 </div>
                 <div style="display:flex; gap:10px; margin-top:14px;">
@@ -829,6 +1014,7 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
         <div class="card">
             <h2>اختيار ملف Excel (.xlsx / .xml / .xls)</h2>
             <form method="POST" enctype="multipart/form-data">
+                <?= csrf_field() ?>
                 <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center;">
                     <input type="file" name="excel_file" accept=".xlsx,.xml,.xls" required style="max-width:420px;">
                     <button type="submit" name="import_excel" class="btn" style="margin-top:0;">استيراد ملف Excel</button>
@@ -908,7 +1094,11 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
                             <td><?= htmlspecialchars((string)($tr['grant_end'] ?? '')) ?></td>
                             <td style="white-space:nowrap;">
                                 <a href="import_trainees.php?edit_id=<?= (int)$tr['id'] ?>" class="btn btn-blue btn-sm">تعديل</a>
-                                <a href="import_trainees.php?delete_trainee=<?= (int)$tr['id'] ?>" class="btn btn-danger" onclick="return confirm('هل أنت متأكد من حذف هذا المستفيد؟')">حذف</a>
+                                <form method="POST" action="import_trainees.php" style="display:inline;" onsubmit="return confirm('هل أنت متأكد من حذف هذا المستفيد؟')">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="delete_trainee" value="<?= (int)$tr['id'] ?>">
+                                    <button type="submit" class="btn btn-danger">حذف</button>
+                                </form>
                             </td>
                         </tr>
                         <?php endforeach; ?>
@@ -919,6 +1109,41 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
     </div>
 
     <script>
+        function openAddTraineeDialog() {
+            const dialog = document.getElementById('add-trainee-dialog');
+            if (!dialog) return;
+            if (typeof dialog.showModal === 'function') {
+                dialog.showModal();
+            } else {
+                dialog.setAttribute('open', 'open');
+            }
+        }
+
+        function closeAddTraineeDialog() {
+            const dialog = document.getElementById('add-trainee-dialog');
+            if (!dialog) return;
+            if (typeof dialog.close === 'function') {
+                dialog.close();
+            } else {
+                dialog.removeAttribute('open');
+            }
+        }
+
+        function syncGrantDates(scope) {
+            if (!scope) scope = document;
+            const trainingStart = scope.querySelector('.training-start');
+            const trainingEnd = scope.querySelector('.training-end');
+            const grantStart = scope.querySelector('.grant-start');
+            const grantEnd = scope.querySelector('.grant-end');
+
+            if (trainingStart && grantStart) {
+                grantStart.value = trainingStart.value;
+            }
+            if (trainingEnd && grantEnd) {
+                grantEnd.value = trainingEnd.value;
+            }
+        }
+
         function filterRegisteredTrainees() {
             const input = document.getElementById('registeredSearchInput');
             const query = (input ? input.value : '').trim().toLowerCase();
@@ -944,7 +1169,31 @@ $trainees = $pdo->query("SELECT * FROM trainees ORDER BY id DESC")->fetchAll(PDO
             filterRegisteredTrainees();
         }
 
-        document.addEventListener('DOMContentLoaded', filterRegisteredTrainees);
+        document.addEventListener('DOMContentLoaded', () => {
+            filterRegisteredTrainees();
+
+            document.querySelectorAll('#add-trainee-dialog form, .card form').forEach(form => {
+                const trainingStart = form.querySelector('.training-start');
+                const trainingEnd = form.querySelector('.training-end');
+                const modeTrigger = form.querySelector('.mode-grant-trigger');
+                const employerTrigger = form.querySelector('.employer-grant-trigger');
+
+                if (trainingStart) {
+                    trainingStart.addEventListener('change', () => syncGrantDates(form));
+                    trainingStart.addEventListener('input', () => syncGrantDates(form));
+                }
+                if (trainingEnd) {
+                    trainingEnd.addEventListener('change', () => syncGrantDates(form));
+                    trainingEnd.addEventListener('input', () => syncGrantDates(form));
+                }
+                if (modeTrigger) {
+                    modeTrigger.addEventListener('change', () => syncGrantDates(form));
+                }
+                if (employerTrigger) {
+                    employerTrigger.addEventListener('change', () => syncGrantDates(form));
+                }
+            });
+        });
     </script>
 </body>
 </html>

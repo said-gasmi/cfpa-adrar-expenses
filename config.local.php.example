@@ -1,0 +1,9 @@
+<?php
+// Copy to config.local.php and fill in real values. config.local.php is not committed.
+return [
+    'db_host' => 'localhost',
+    'db_name' => 'cfpa_adrar_expenses',
+    'db_user' => 'cfpa_app',
+    'db_pass' => 'change-me',
+    'debug'   => false,
+];

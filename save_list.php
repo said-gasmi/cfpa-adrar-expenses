@@ -1,9 +1,6 @@
 <?php
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
-
 require_once 'config.php';
+require_once 'security.php';
 require_once 'tafqeet.php';
 
 $msg = "";
@@ -249,15 +246,15 @@ if (!function_exists('export_rows_to_xlsx')) {
 }
 
 // حذف قائمة محفوظة
-if (isset($_GET['delete_list'])) {
-    $delId = (int)$_GET['delete_list'];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_list'])) {
+    $delId = (int)$_POST['delete_list'];
     try {
         $pdo->prepare("DELETE FROM saved_list_details WHERE saved_list_id = ?")->execute([$delId]);
         $pdo->prepare("DELETE FROM saved_lists WHERE id = ?")->execute([$delId]);
         header("Location: save_list.php?deleted=1");
         exit;
     } catch (Exception $e) {
-        $error = "تعذر حذف القائمة: " . $e->getMessage();
+        $error = "تعذر حذف القائمة." . error_detail($e);
     }
 }
 
@@ -507,7 +504,12 @@ if (isset($_GET['print_saved_list'])) {
 }
 
 // حفظ قائمة جديدة مع المستفيدين المحددين (فترة المنحة تؤخذ من نموذج إنشاء القائمة أولاً)
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_new_list'])) {
+$isSaveNewList = $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_new_list']);
+$postedFrom = trim($_POST['default_from'] ?? '');
+$postedTo = trim($_POST['default_to'] ?? '');
+if ($isSaveNewList && $postedFrom !== '' && $postedTo !== '' && $postedTo < $postedFrom) {
+    $error = "نهاية المنحة يجب أن تكون بعد بدايتها.";
+} elseif ($isSaveNewList) {
     try {
         $pdo->beginTransaction();
 
@@ -658,7 +660,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_new_list'])) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
-        $error = "حدث خطأ أثناء حفظ القائمة: " . $e->getMessage();
+        $error = "حدث خطأ أثناء حفظ القائمة." . error_detail($e);
     }
 }
 
@@ -695,6 +697,7 @@ $savedLists = $pdo->query("SELECT * FROM saved_lists ORDER BY id DESC")->fetchAl
         <div class="card">
             <h2>إنشاء وحفظ قائمة جديدة</h2>
             <form method="POST">
+                <?= csrf_field() ?>
                 <div class="grid-3">
                     <div>
                         <label>نوع القائمة *</label>
@@ -719,11 +722,13 @@ $savedLists = $pdo->query("SELECT * FROM saved_lists ORDER BY id DESC")->fetchAl
                     </div>
                     <div>
                         <label>بداية المنحة *</label>
-                        <input type="date" name="default_from" value="2026-01-01" required>
+                        <input type="date" name="default_from" value="2026-01-01" required
+                               onchange="syncMonthsFromDefaultDates()" oninput="syncMonthsFromDefaultDates()">
                     </div>
                     <div>
                         <label>نهاية المنحة *</label>
-                        <input type="date" name="default_to" value="2026-06-30" required>
+                        <input type="date" name="default_to" value="2026-06-30" required
+                               onchange="syncMonthsFromDefaultDates()" oninput="syncMonthsFromDefaultDates()">
                     </div>
                     <div>
                         <label>المدة بالأشهر (تُحسب تلقائياً من المنحة)</label>
@@ -860,7 +865,11 @@ $savedLists = $pdo->query("SELECT * FROM saved_lists ORDER BY id DESC")->fetchAl
                             <td style="white-space:nowrap;">
                                 <a href="save_list.php?print_saved_list=<?= (int)$sl['id'] ?>" target="_blank" class="btn btn-blue btn-sm">طباعة</a>
                                 <a href="save_list.php?export_xls=<?= (int)$sl['id'] ?>" class="btn btn-sm">تصدير Excel (.xlsx)</a>
-                                <a href="save_list.php?delete_list=<?= (int)$sl['id'] ?>" class="btn btn-danger" onclick="return confirm('حذف هذه القائمة؟')">حذف</a>
+                                <form method="POST" action="save_list.php" style="display:inline;" onsubmit="return confirm('حذف هذه القائمة؟')">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="delete_list" value="<?= (int)$sl['id'] ?>">
+                                    <button type="submit" class="btn btn-danger">حذف</button>
+                                </form>
                             </td>
                         </tr>
                         <?php endforeach; ?>
@@ -907,17 +916,41 @@ $savedLists = $pdo->query("SELECT * FROM saved_lists ORDER BY id DESC")->fetchAl
             const monthsEl = document.querySelector('input[name="months_count"]');
             const listTypeEl = document.getElementById('listTypeSelect');
 
-            if (!fromEl || !toEl || !monthsEl || !fromEl.value || !toEl.value) return;
+            if (!fromEl || !toEl || !monthsEl) return;
 
-            const d1 = new Date(fromEl.value + 'T00:00:00');
-            const d2 = new Date(toEl.value + 'T00:00:00');
-            if (isNaN(d1.getTime()) || isNaN(d2.getTime()) || d2 < d1) return;
+            if (!fromEl.value || !toEl.value) {
+                document.querySelectorAll('#traineesSelectTable tbody tr.tr-row').forEach(row => {
+                    const periodCell = row.querySelector('.cell-grant-period');
+                    const monthsCell = row.querySelector('.cell-est-months');
+                    if (periodCell) periodCell.textContent = 'يرجى تحديد فترة المنحة';
+                    if (monthsCell) monthsCell.innerHTML = '<strong>-</strong>';
+                });
+                return;
+            }
 
-            let months = (d2.getFullYear() - d1.getFullYear()) * 12 + (d2.getMonth() - d1.getMonth());
-            const dayDiff = d2.getDate() - d1.getDate();
-            const lastDayOfEndMonth = new Date(d2.getFullYear(), d2.getMonth() + 1, 0).getDate();
+            const d1 = new Date(fromEl.value + 'T00:00:00Z');
+            const d2 = new Date(toEl.value + 'T00:00:00Z');
+            if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return;
 
-            if (dayDiff >= 0 && d1.getDate() === 1 && d2.getDate() >= lastDayOfEndMonth - 1) {
+            if (d2 < d1) {
+                monthsEl.value = '1';
+                document.querySelectorAll('#traineesSelectTable tbody tr.tr-row').forEach(row => {
+                    const periodCell = row.querySelector('.cell-grant-period');
+                    const monthsCell = row.querySelector('.cell-est-months');
+                    if (periodCell) periodCell.textContent = 'نهاية المنحة قبل بدايتها';
+                    if (monthsCell) monthsCell.innerHTML = '<strong>-</strong>';
+                });
+                return;
+            }
+
+            let months = (d2.getUTCFullYear() - d1.getUTCFullYear()) * 12
+                + (d2.getUTCMonth() - d1.getUTCMonth());
+            const dayDiff = d2.getUTCDate() - d1.getUTCDate();
+            const lastDayOfEndMonth = new Date(
+                Date.UTC(d2.getUTCFullYear(), d2.getUTCMonth() + 1, 0)
+            ).getUTCDate();
+
+            if (dayDiff >= 0 && d1.getUTCDate() === 1 && d2.getUTCDate() >= lastDayOfEndMonth - 1) {
                 months += 1;
             } else if (dayDiff >= 15) {
                 months += 1;
@@ -960,8 +993,14 @@ $savedLists = $pdo->query("SELECT * FROM saved_lists ORDER BY id DESC")->fetchAl
         document.addEventListener('DOMContentLoaded', function () {
             const fromEl = document.querySelector('input[name="default_from"]');
             const toEl = document.querySelector('input[name="default_to"]');
-            if (fromEl) fromEl.addEventListener('change', syncMonthsFromDefaultDates);
-            if (toEl) toEl.addEventListener('change', syncMonthsFromDefaultDates);
+            if (fromEl) {
+                fromEl.addEventListener('change', syncMonthsFromDefaultDates);
+                fromEl.addEventListener('input', syncMonthsFromDefaultDates);
+            }
+            if (toEl) {
+                toEl.addEventListener('change', syncMonthsFromDefaultDates);
+                toEl.addEventListener('input', syncMonthsFromDefaultDates);
+            }
             syncMonthsFromDefaultDates();
         });
     </script>
