@@ -10,6 +10,7 @@ const LOGIN_DUMMY_HASH = '$2y$10$/HSIwj.WRHIo9X8C9s.J3OJe7aXG2jACuPuBPGAmSOjRluR
 if (session_status() !== PHP_SESSION_ACTIVE) {
     ini_set('session.use_strict_mode', '1');
     ini_set('session.use_only_cookies', '1');
+    ini_set('session.gc_maxlifetime', (string)SESSION_IDLE_TIMEOUT);
     session_name('cfpa_session');
     session_set_cookie_params([
         'lifetime' => 0,
