@@ -717,11 +717,13 @@ $savedLists = $pdo->query("SELECT * FROM saved_lists ORDER BY id DESC")->fetchAl
                     </div>
                     <div>
                         <label>بداية المنحة *</label>
-                        <input type="date" name="default_from" value="2026-01-01" required>
+                        <input type="date" name="default_from" value="2026-01-01" required
+                               onchange="syncMonthsFromDefaultDates()" oninput="syncMonthsFromDefaultDates()">
                     </div>
                     <div>
                         <label>نهاية المنحة *</label>
-                        <input type="date" name="default_to" value="2026-06-30" required>
+                        <input type="date" name="default_to" value="2026-06-30" required
+                               onchange="syncMonthsFromDefaultDates()" oninput="syncMonthsFromDefaultDates()">
                     </div>
                     <div>
                         <label>المدة بالأشهر (تُحسب تلقائياً من المنحة)</label>
@@ -909,17 +911,41 @@ $savedLists = $pdo->query("SELECT * FROM saved_lists ORDER BY id DESC")->fetchAl
             const monthsEl = document.querySelector('input[name="months_count"]');
             const listTypeEl = document.getElementById('listTypeSelect');
 
-            if (!fromEl || !toEl || !monthsEl || !fromEl.value || !toEl.value) return;
+            if (!fromEl || !toEl || !monthsEl) return;
 
-            const d1 = new Date(fromEl.value + 'T00:00:00');
-            const d2 = new Date(toEl.value + 'T00:00:00');
-            if (isNaN(d1.getTime()) || isNaN(d2.getTime()) || d2 < d1) return;
+            if (!fromEl.value || !toEl.value) {
+                document.querySelectorAll('#traineesSelectTable tbody tr.tr-row').forEach(row => {
+                    const periodCell = row.querySelector('.cell-grant-period');
+                    const monthsCell = row.querySelector('.cell-est-months');
+                    if (periodCell) periodCell.textContent = 'يرجى تحديد فترة المنحة';
+                    if (monthsCell) monthsCell.innerHTML = '<strong>-</strong>';
+                });
+                return;
+            }
 
-            let months = (d2.getFullYear() - d1.getFullYear()) * 12 + (d2.getMonth() - d1.getMonth());
-            const dayDiff = d2.getDate() - d1.getDate();
-            const lastDayOfEndMonth = new Date(d2.getFullYear(), d2.getMonth() + 1, 0).getDate();
+            const d1 = new Date(fromEl.value + 'T00:00:00Z');
+            const d2 = new Date(toEl.value + 'T00:00:00Z');
+            if (isNaN(d1.getTime()) || isNaN(d2.getTime())) return;
 
-            if (dayDiff >= 0 && d1.getDate() === 1 && d2.getDate() >= lastDayOfEndMonth - 1) {
+            if (d2 < d1) {
+                monthsEl.value = '1';
+                document.querySelectorAll('#traineesSelectTable tbody tr.tr-row').forEach(row => {
+                    const periodCell = row.querySelector('.cell-grant-period');
+                    const monthsCell = row.querySelector('.cell-est-months');
+                    if (periodCell) periodCell.textContent = 'نهاية المنحة قبل بدايتها';
+                    if (monthsCell) monthsCell.innerHTML = '<strong>-</strong>';
+                });
+                return;
+            }
+
+            let months = (d2.getUTCFullYear() - d1.getUTCFullYear()) * 12
+                + (d2.getUTCMonth() - d1.getUTCMonth());
+            const dayDiff = d2.getUTCDate() - d1.getUTCDate();
+            const lastDayOfEndMonth = new Date(
+                Date.UTC(d2.getUTCFullYear(), d2.getUTCMonth() + 1, 0)
+            ).getUTCDate();
+
+            if (dayDiff >= 0 && d1.getUTCDate() === 1 && d2.getUTCDate() >= lastDayOfEndMonth - 1) {
                 months += 1;
             } else if (dayDiff >= 15) {
                 months += 1;
@@ -962,8 +988,14 @@ $savedLists = $pdo->query("SELECT * FROM saved_lists ORDER BY id DESC")->fetchAl
         document.addEventListener('DOMContentLoaded', function () {
             const fromEl = document.querySelector('input[name="default_from"]');
             const toEl = document.querySelector('input[name="default_to"]');
-            if (fromEl) fromEl.addEventListener('change', syncMonthsFromDefaultDates);
-            if (toEl) toEl.addEventListener('change', syncMonthsFromDefaultDates);
+            if (fromEl) {
+                fromEl.addEventListener('change', syncMonthsFromDefaultDates);
+                fromEl.addEventListener('input', syncMonthsFromDefaultDates);
+            }
+            if (toEl) {
+                toEl.addEventListener('change', syncMonthsFromDefaultDates);
+                toEl.addEventListener('input', syncMonthsFromDefaultDates);
+            }
             syncMonthsFromDefaultDates();
         });
     </script>
