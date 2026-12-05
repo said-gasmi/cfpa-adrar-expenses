@@ -507,6 +507,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_trainee'])) {
 
     if ($full_name === '' || !$t_start || !$t_end) {
         $error = "يرجى إدخال الاسم وتاريخي بداية ونهاية التكوين.";
+    } elseif ($t_end < $t_start || $g_end < $g_start) {
+        $error = "تاريخ النهاية يجب أن يكون بعد تاريخ البداية.";
     } else {
         try {
             $stmt = $pdo->prepare("
@@ -557,6 +559,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_trainee'])) {
 
     if ($editId <= 0 || $full_name === '' || !$t_start || !$t_end) {
         $error = "يرجى التحقق من صحة الحقول المطلوبة قبل الحفظ.";
+    } elseif ($t_end < $t_start || $g_end < $g_start) {
+        $error = "تاريخ النهاية يجب أن يكون بعد تاريخ البداية.";
     } else {
         try {
             $stmt = $pdo->prepare("

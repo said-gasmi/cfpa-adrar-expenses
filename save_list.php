@@ -504,7 +504,12 @@ if (isset($_GET['print_saved_list'])) {
 }
 
 // حفظ قائمة جديدة مع المستفيدين المحددين (فترة المنحة تؤخذ من نموذج إنشاء القائمة أولاً)
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_new_list'])) {
+$isSaveNewList = $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_new_list']);
+$postedFrom = trim($_POST['default_from'] ?? '');
+$postedTo = trim($_POST['default_to'] ?? '');
+if ($isSaveNewList && $postedFrom !== '' && $postedTo !== '' && $postedTo < $postedFrom) {
+    $error = "نهاية المنحة يجب أن تكون بعد بدايتها.";
+} elseif ($isSaveNewList) {
     try {
         $pdo->beginTransaction();
 
