@@ -76,8 +76,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
                     UPDATE users
                     SET failed_attempts = IF(failed_attempts + 1 >= ?, 0, failed_attempts + 1),
                         locked_until = IF(failed_attempts = 0, ?, NULL)
-                    WHERE id = ?
-                ")->execute([LOGIN_MAX_ATTEMPTS, $lockUntil, $user['id']]);
+                    WHERE id = ? AND (locked_until IS NULL OR locked_until <= ?)
+                ")->execute([LOGIN_MAX_ATTEMPTS, $lockUntil, $user['id'], date('Y-m-d H:i:s')]);
             }
             usleep(500000);
             $error = "اسم المستخدم أو كلمة المرور غير صحيحة، أو أن الحساب مقفل مؤقتاً بسبب محاولات فاشلة متكررة (" . LOGIN_LOCK_MINUTES . " دقيقة).";
