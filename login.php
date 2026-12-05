@@ -70,10 +70,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
             exit;
         } else {
             if ($user && !$isLocked) {
-                $attempts = (int)$user['failed_attempts'] + 1;
-                $lockUntil = $attempts >= LOGIN_MAX_ATTEMPTS ? date('Y-m-d H:i:s', time() + LOGIN_LOCK_MINUTES * 60) : null;
-                $pdo->prepare("UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?")
-                    ->execute([$lockUntil ? 0 : $attempts, $lockUntil, $user['id']]);
+                // Atomic increment so concurrent failures cannot overwrite each other; MySQL applies SET left to right.
+                $lockUntil = date('Y-m-d H:i:s', time() + LOGIN_LOCK_MINUTES * 60);
+                $pdo->prepare("
+                    UPDATE users
+                    SET failed_attempts = IF(failed_attempts + 1 >= ?, 0, failed_attempts + 1),
+                        locked_until = IF(failed_attempts = 0, ?, NULL)
+                    WHERE id = ?
+                ")->execute([LOGIN_MAX_ATTEMPTS, $lockUntil, $user['id']]);
             }
             usleep(500000);
             $error = "اسم المستخدم أو كلمة المرور غير صحيحة، أو أن الحساب مقفل مؤقتاً بسبب محاولات فاشلة متكررة (" . LOGIN_LOCK_MINUTES . " دقيقة).";
